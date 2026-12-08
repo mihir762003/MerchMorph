@@ -1,0 +1,395 @@
+// MerchMorph Prisma Schema
+// Uses SQLite for local development & testing; switch provider to "postgresql" for production.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model Shop {
+  id            String    @id @default(cuid())
+  shopDomain    String    @unique
+  name          String?
+  email         String?
+  currencyCode  String    @default("USD")
+  planCode      String    @default("FREE") // FREE | PRO | BUSINESS
+  settingsJson  String    @default("{}")
+  installedAt   DateTime  @default(now())
+  uninstalledAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  subscriptions      Subscription[]
+  usageRecords       UsageRecord[]
+  integrations       Integration[]
+  sourceProducts     SourceProduct[]
+  productDrafts      ProductDraft[]
+  importBatches      ImportBatch[]
+  importJobs         ImportJob[]
+  spreadsheetExports SpreadsheetExport[]
+  spreadsheetUploads SpreadsheetUpload[]
+  importHistories    ImportHistory[]
+  pricingRules       PricingRule[]
+}
+
+model Subscription {
+  id                    String    @id @default(cuid())
+  shopId                String
+  shop                  Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  planCode              String    @default("FREE") // FREE | PRO | BUSINESS
+  status                String    @default("ACTIVE") // ACTIVE | CANCELLED | FROZEN | PENDING
+  shopifyChargeId       String?
+  trialEndsAt           DateTime?
+  currentPeriodEnd      DateTime?
+  customLimitsJson      String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([shopId, status])
+}
+
+model UsageRecord {
+  id                 String   @id @default(cuid())
+  shopId             String
+  shop               Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  periodKey          String   // YYYY-MM
+  productsImported   Int      @default(0)
+  urlExtractions     Int      @default(0)
+  spreadsheetExports Int      @default(0)
+  aiCreditsUsed      Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([shopId, periodKey])
+  @@index([shopId])
+}
+
+model Integration {
+  id                String    @id @default(cuid())
+  shopId            String
+  shop              Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  provider          String    // SHOPIFY | WOOCOMMERCE | ALIEXPRESS | GENERIC
+  displayName       String
+  isEnabled         Boolean   @default(true)
+  configJson        String    @default("{}")
+  lastHealthCheckAt DateTime?
+  lastStatus        String    @default("READY")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([shopId, provider])
+}
+
+model SourceProduct {
+  id             String   @id @default(cuid())
+  shopId         String
+  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  sourceUrl      String
+  normalizedUrl  String
+  sourceDomain   String
+  sourcePlatform String   // SHOPIFY | WOOCOMMERCE | ALIEXPRESS | GENERIC
+  rawPayloadJson String
+  warningsJson   String   @default("[]")
+  legalConfirmed Boolean  @default(false)
+  fetchedAt      DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  productDrafts ProductDraft[]
+
+  @@index([shopId, normalizedUrl])
+  @@index([shopId, fetchedAt])
+}
+
+model ProductDraft {
+  id                String    @id @default(cuid())
+  shopId            String
+  shop              Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  importId          String    // Permanent identifier e.g. MM-PRD-xxxxxxxx
+  sourceProductId   String?
+  sourceProduct     SourceProduct? @relation(fields: [sourceProductId], references: [id], onDelete: SetNull)
+  sourceUrl         String?
+  sourcePlatform    String?
+  sourceDomain      String?
+  title             String
+  descriptionHtml   String    @default("")
+  vendor            String    @default("")
+  productType       String    @default("")
+  category          String    @default("")
+  handle            String    @default("")
+  tagsJson          String    @default("[]")
+  status            String    @default("DRAFT") // DRAFT | ACTIVE | ARCHIVED
+  workflowStatus    String    @default("COMPLETED") // PENDING | FETCHING | COMPLETED | NEEDS_REVIEW | EDITING | READY_TO_IMPORT | IMPORTING | IMPORTED | FAILED
+  extractionStatus  String    @default("COMPLETED") // PENDING | FETCHING | COMPLETED | FAILED | NEEDS_REVIEW
+  editingStatus     String    @default("UNEDITED") // UNEDITED | EDITED | READY
+  importStatus      String    @default("NOT_IMPORTED") // NOT_IMPORTED | QUEUED | IMPORTING | IMPORTED | FAILED
+  warningsJson      String    @default("[]")
+  seoTitle          String    @default("")
+  seoDescription    String    @default("")
+  collectionIdsJson String    @default("[]")
+  trackInventory    Boolean   @default(true)
+  shopifyProductId  String?
+  shopifyHandle     String?
+  lastError         String?
+  editedAt          DateTime?
+  importedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  options        ProductOption[]
+  variants       ProductVariantDraft[]
+  images         ProductImage[]
+  importJobs     ImportJob[]
+  importHistory  ImportHistory[]
+  changes        SpreadsheetChange[]
+
+  @@unique([shopId, importId])
+  @@index([shopId, workflowStatus])
+  @@index([shopId, importStatus])
+  @@index([shopId, sourceUrl])
+  @@index([shopId, createdAt])
+}
+
+model ProductOption {
+  id             String       @id @default(cuid())
+  shopId         String
+  productDraftId String
+  productDraft   ProductDraft @relation(fields: [productDraftId], references: [id], onDelete: Cascade)
+  name           String
+  position       Int          @default(1)
+  valuesJson     String       @default("[]")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([shopId, productDraftId])
+}
+
+model ProductVariantDraft {
+  id                String       @id @default(cuid())
+  shopId            String
+  productDraftId    String
+  productDraft      ProductDraft @relation(fields: [productDraftId], references: [id], onDelete: Cascade)
+  variantImportId   String       // Permanent identifier e.g. MM-VAR-xxxxxxxx
+  title             String       @default("Default Title")
+  option1           String?
+  option2           String?
+  option3           String?
+  sku               String       @default("")
+  barcode           String       @default("")
+  price             Float        @default(0)
+  compareAtPrice    Float?
+  cost              Float?
+  shippingCost      Float?
+  additionalCost    Float?
+  weight            Float?
+  weightUnit        String       @default("KILOGRAMS") // KILOGRAMS | GRAMS | POUNDS | OUNCES
+  inventoryQuantity Int          @default(0)
+  inventoryPolicy   String       @default("DENY") // DENY | CONTINUE
+  requiresShipping  Boolean      @default(true)
+  taxable           Boolean      @default(true)
+  imageImportId     String?
+  shopifyVariantId  String?
+  position          Int          @default(1)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([shopId, variantImportId])
+  @@index([shopId, productDraftId])
+}
+
+model ProductImage {
+  id             String       @id @default(cuid())
+  shopId         String
+  productDraftId String
+  productDraft   ProductDraft @relation(fields: [productDraftId], references: [id], onDelete: Cascade)
+  imageImportId  String       // Permanent identifier e.g. MM-IMG-xxxxxxxx
+  sourceUrl      String
+  storedPath     String?
+  altText        String       @default("")
+  position       Int          @default(1)
+  checksum       String?
+  shopifyMediaId String?
+  status         String       @default("READY") // READY | UPLOADED | FAILED
+  errorMessage   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([shopId, imageImportId])
+  @@index([shopId, productDraftId])
+}
+
+model ImportBatch {
+  id             String    @id @default(cuid())
+  shopId         String
+  shop           Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  type           String    // URL_EXTRACTION | SHOPIFY_IMPORT | SPREADSHEET_IMPORT
+  sourcePlatform String    @default("MIXED")
+  totalCount     Int       @default(0)
+  successCount   Int       @default(0)
+  failedCount    Int       @default(0)
+  totalImages    Int       @default(0)
+  status         String    @default("QUEUED") // QUEUED | PROCESSING | COMPLETED | PARTIAL | FAILED
+  configJson     String    @default("{}")
+  durationMs     Int?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  jobs      ImportJob[]
+  histories ImportHistory[]
+
+  @@index([shopId, createdAt])
+  @@index([shopId, status])
+}
+
+model ImportJob {
+  id             String        @id @default(cuid())
+  shopId         String
+  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  batchId        String?
+  batch          ImportBatch?  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  productDraftId String?
+  productDraft   ProductDraft? @relation(fields: [productDraftId], references: [id], onDelete: SetNull)
+  targetUrl      String?
+  jobType        String        // EXTRACT_URL | PUSH_TO_SHOPIFY
+  status         String        @default("QUEUED") // QUEUED | RUNNING | SUCCEEDED | FAILED
+  attempts       Int           @default(0)
+  maxAttempts    Int           @default(3)
+  nextRunAt      DateTime      @default(now())
+  errorMessage   String?
+  errorCode      String?
+  idempotencyKey String?
+  payloadJson    String        @default("{}")
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([shopId, batchId])
+  @@index([status, nextRunAt])
+  @@index([shopId, idempotencyKey])
+}
+
+model SpreadsheetExport {
+  id           String   @id @default(cuid())
+  shopId       String
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  format       String   // XLSX | CSV | ZIP
+  filterScope  String   @default("ALL") // ALL | SELECTED | EDITED | READY
+  rowCount     Int      @default(0)
+  fileName     String
+  filePath     String
+  manifestJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  @@index([shopId, createdAt])
+}
+
+model SpreadsheetUpload {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  filename     String
+  format       String    // XLSX | CSV
+  fileSize     Int
+  checksum     String
+  status       String    @default("PARSED") // PARSED | APPLIED | CANCELLED | FAILED
+  summaryJson  String    @default("{}")
+  errorsJson   String    @default("[]")
+  warningsJson String    @default("[]")
+  createdAt    DateTime  @default(now())
+  appliedAt    DateTime?
+
+  changes SpreadsheetChange[]
+
+  @@index([shopId, createdAt])
+}
+
+model SpreadsheetChange {
+  id              String            @id @default(cuid())
+  shopId          String
+  uploadId        String
+  upload          SpreadsheetUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  productDraftId  String?
+  productDraft    ProductDraft?     @relation(fields: [productDraftId], references: [id], onDelete: SetNull)
+  variantDraftId  String?
+  imageId         String?
+  importId        String
+  variantImportId String?
+  imageImportId   String?
+  entityType      String            // PRODUCT | VARIANT | IMAGE | SEO
+  changeType      String            // ADDED | MODIFIED | DELETED | UNCHANGED
+  field           String
+  originalValue   String?
+  newValue        String?
+  resolution      String            @default("PENDING") // PENDING | APPLY | IGNORE
+  createdAt       DateTime          @default(now())
+
+  @@index([shopId, uploadId])
+  @@index([uploadId, changeType])
+}
+
+model ImportHistory {
+  id               String        @id @default(cuid())
+  shopId           String
+  shop             Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  batchId          String?
+  batch            ImportBatch?  @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  productDraftId   String?
+  productDraft     ProductDraft? @relation(fields: [productDraftId], references: [id], onDelete: SetNull)
+  importId         String
+  productTitle     String
+  sourcePlatform   String        @default("UNKNOWN")
+  shopifyProductId String?
+  status           String        // SUCCEEDED | FAILED
+  imagesUploaded   Int           @default(0)
+  variantsCreated  Int           @default(0)
+  durationMs       Int           @default(0)
+  errorDetailsJson String?
+  createdAt        DateTime      @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([shopId, status])
+}
+
+model PricingRule {
+  id                  String   @id @default(cuid())
+  shopId              String
+  shop                Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name                String
+  targetGroup         String   @default("ALL")
+  markupType          String   @default("MARGIN_PERCENT") // MARGIN_PERCENT | MARKUP_PERCENT | FIXED_AMOUNT | MULTIPLIER
+  markupValue         Float    @default(40)
+  shippingCost        Float    @default(0)
+  additionalCost      Float    @default(0)
+  roundTo             Float?   // e.g. 0.99 or 0.95
+  compareAtMultiplier Float?   // e.g. 1.25
+  isDefault           Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([shopId])
+}

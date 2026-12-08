@@ -1,0 +1,20 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "2256b8db8934ba5acdf6f3180aa2dba1"
+name = "MerchMorph"
+application_url = "https://example.com"
+embedded = true
+
+[webhooks]
+api_version = "2027-01"
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+scopes = "read_files,read_inventory,read_locations,read_products,read_publications,write_files,write_inventory,write_products,write_publications"
+
+[auth]
+redirect_urls = [ "https://example.com/auth/callback", "https://example.com/api/auth" ]
+
+[build]
+include_config_on_deploy = true
+automatically_update_urls_on_dev = true
